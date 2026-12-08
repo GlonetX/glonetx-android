@@ -1,4 +1,4 @@
-rootProject.name = "ClashMetaForAndroid"
+rootProject.name = "GlonetX"
 
 include(":app")
 include(":core")

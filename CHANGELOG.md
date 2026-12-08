@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed the remaining project, native logging, and subscription user-agent identifiers to GlonetX.
+
 ### Fixed
 
 - Subscription updates now keep their progress animation visible until the background update finishes and refresh the list immediately afterwards.
