@@ -20,6 +20,7 @@ import com.github.kr328.clash.service.util.redactUrls
 import com.github.kr328.clash.service.util.sendProfileUpdateCompleted
 import com.github.kr328.clash.service.util.sendProfileUpdateFailed
 import kotlinx.coroutines.*
+import java.io.FileNotFoundException
 import java.util.*
 import java.util.concurrent.TimeUnit
 
@@ -59,8 +60,13 @@ class ProfileWorker : BaseService() {
         when (intent?.action) {
             Intents.ACTION_PROFILE_REQUEST_UPDATE -> {
                 intent.uuid?.also {
+                    val requestId = intent.getStringExtra(Intents.EXTRA_PROFILE_UPDATE_REQUEST_ID)
+                        ?.let { value -> runCatching { UUID.fromString(value) }.getOrNull() }
                     val job = launch {
-                        run(it)
+                        run(it, requestId)
+                    }
+                    job.invokeOnCompletion { cause ->
+                        if (cause != null) ProfileUpdateCoordinator.fail(requestId, cause)
                     }
 
                     jobs.add(job)
@@ -80,10 +86,11 @@ class ProfileWorker : BaseService() {
         return START_NOT_STICKY
     }
 
-    private suspend fun run(uuid: UUID) {
-        val imported = ImportedDao().queryByUUID(uuid) ?: return
-
+    private suspend fun run(uuid: UUID, requestId: UUID?) {
         try {
+            val imported = ImportedDao().queryByUUID(uuid)
+                ?: throw FileNotFoundException("profile $uuid not found")
+
             processing(imported.name) {
                 ProfileProcessor.update(this, imported.uuid, null)
             }
@@ -91,8 +98,15 @@ class ProfileWorker : BaseService() {
             completed(imported.uuid, imported.name)
 
             ProfileReceiver.scheduleNext(this, imported)
+
+            ProfileUpdateCoordinator.complete(requestId)
         } catch (e: Exception) {
-            failed(imported.uuid, imported.name, (e.message ?: "Unknown").redactUrls())
+            val name = runCatching { ImportedDao().queryByUUID(uuid)?.name }.getOrNull() ?: uuid.toString()
+            try {
+                failed(uuid, name, (e.message ?: "Unknown").redactUrls())
+            } finally {
+                ProfileUpdateCoordinator.fail(requestId, e)
+            }
         }
     }
 

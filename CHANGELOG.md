@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Subscription updates now keep their progress animation visible until the background update finishes and refresh the list immediately afterwards.
+
 ## [12.13.0] - 2026-11-26
 
 ### Added

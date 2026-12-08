@@ -35,6 +35,7 @@ object Intents {
     const val EXTRA_STOP_REASON = "stop_reason"
     const val EXTRA_UUID = "uuid"
     const val EXTRA_FAIL_REASON = "fail_reason"
+    const val EXTRA_PROFILE_UPDATE_REQUEST_ID = "profile_update_request_id"
 
     /** Settings deep link: scroll the target page to this row identityKey. */
     const val EXTRA_SCROLL_TO = "scroll_to"

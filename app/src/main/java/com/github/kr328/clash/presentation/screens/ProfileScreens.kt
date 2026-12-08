@@ -32,6 +32,7 @@ import com.github.kr328.clash.presentation.FeatureViewModel
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.settings.UiPreferences
 import com.github.kr328.clash.service.settings.SubscriptionAnnotation
+import kotlinx.coroutines.CancellationException
 import java.text.DateFormat
 import java.util.Date
 
@@ -57,7 +58,7 @@ import java.util.Date
     var deleting by remember { mutableStateOf<Profile?>(null) }
     var sharing by remember { mutableStateOf<Profile?>(null) }
     var annotating by remember { mutableStateOf<Profile?>(null) }
-    var updatingId by remember { mutableStateOf<String?>(null) }
+    var updatingIds by remember { mutableStateOf(emptySet<String>()) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { model.loadProfiles() }
@@ -67,7 +68,7 @@ import java.util.Date
             if(busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if(profiles.isEmpty()&&!busy) item { EmptyState(text("Add a subscription to get started","添加订阅后开始连接")){Button(onClick=onCreate){Text(text("Add subscription","添加订阅"))}} }
         items(profiles.filter { p -> val annotation=preferences.subscriptionMetadata[p.uuid.toString()]; p.name.contains(query,true) || annotation?.tag?.contains(query,true)==true || annotation?.note?.contains(query,true)==true },key={it.uuid.toString()}) { p ->
-            val updating = updatingId == p.uuid.toString()
+            val updating = p.uuid.toString() in updatingIds
             val cardAlpha by animateFloatAsState(if (updating) 0.55f else 1f, label = "profileCardAlpha")
             ElevatedCard(Modifier.fillMaxWidth().graphicsLayer { alpha = cardAlpha }) {
                 var menu by remember(p.uuid) { mutableStateOf(false) }
@@ -93,7 +94,19 @@ import java.util.Date
                             IconButton(onClick={menu=true}) { Icon(Icons.Default.MoreVert, text("More", "更多")) }
                             DropdownMenu(menu,{menu=false}) {
                                 DropdownMenuItem(text={Text(text("Edit","编辑"))},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={menu=false;onEdit(p.uuid.toString())})
-                                DropdownMenuItem(text={Text(text("Update","更新"))},leadingIcon={Icon(Icons.Default.Refresh,null)},enabled=!busy&&p.imported&&p.type!=Profile.Type.File,onClick={menu=false;updatingId=p.uuid.toString();model.action{try{model.repository.update(p)}finally{updatingId=null};model.loadProfiles()}})
+                                DropdownMenuItem(text={Text(text("Update","更新"))},leadingIcon={Icon(Icons.Default.Refresh,null)},enabled=!busy&&p.imported&&p.type!=Profile.Type.File,onClick={
+                                    menu=false
+                                    val id=p.uuid.toString()
+                                    updatingIds=updatingIds+id
+                                    model.action{
+                                        try{
+                                            model.repository.update(p)
+                                            model.profiles.value=model.repository.profiles()
+                                        }finally{
+                                            updatingIds=updatingIds-id
+                                        }
+                                    }
+                                })
                                 DropdownMenuItem(text={Text(text("Tag and note","标签和备注"))},leadingIcon={Icon(Icons.Default.Label,null)},onClick={menu=false;annotating=p})
                                 DropdownMenuItem(text={Text(text("Duplicate","复制"))},leadingIcon={Icon(Icons.Default.ContentCopy,null)},enabled=!busy&&p.imported,onClick={menu=false;model.action{onEdit(model.repository.clone(p))}})
                                 DropdownMenuItem(text={Text(text("Share QR code","分享二维码"))},leadingIcon={Icon(Icons.Default.QrCode,null)},enabled=p.type==Profile.Type.Url&&p.source.isNotBlank(),onClick={menu=false;sharing=p})
@@ -118,10 +131,32 @@ import java.util.Date
         }
         if (!busy && profiles.any { it.imported && it.type != Profile.Type.File }) {
             ExtendedFloatingActionButton(
-                onClick = { model.action {
-                    profiles.filter { it.imported && it.type != Profile.Type.File }.forEach { model.repository.update(it) }
-                    model.loadProfiles()
-                } },
+                onClick = {
+                    val targets = profiles.filter { it.imported && it.type != Profile.Type.File }
+                    val ids = targets.map { it.uuid.toString() }.toSet()
+                    updatingIds = updatingIds + ids
+                    model.action {
+                        try {
+                            var failure: Exception? = null
+                            targets.forEach { profile ->
+                                val id = profile.uuid.toString()
+                                try {
+                                    model.repository.update(profile)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    failure = e
+                                } finally {
+                                    updatingIds = updatingIds - id
+                                }
+                            }
+                            model.profiles.value = model.repository.profiles()
+                            failure?.let { throw it }
+                        } finally {
+                            updatingIds = updatingIds - ids
+                        }
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
                 icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                 text = { Text(text("Update all", "全部更新")) },
@@ -210,7 +245,7 @@ import java.util.Date
         if (p.type != Profile.Type.File) {
             item {
                 OutlinedButton(
-                    onClick = { model.action { model.repository.update(p); model.loadProfile(id, force = true) } },
+                    onClick = { model.action { model.repository.update(p); model.refreshProfile(id) } },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {

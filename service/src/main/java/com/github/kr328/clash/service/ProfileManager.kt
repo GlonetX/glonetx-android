@@ -142,9 +142,20 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun update(uuid: UUID) {
-        return DataMaintenanceCoordinator.exclusive(context) {
-        scheduleUpdate(uuid, true)
+        val requestId = UUID.randomUUID()
+        val completion = ProfileUpdateCoordinator.register(requestId)
 
+        try {
+            DataMaintenanceCoordinator.exclusive(context) {
+                val imported = ImportedDao().queryByUUID(uuid)
+                    ?: throw FileNotFoundException("profile $uuid not found")
+
+                ProfileReceiver.schedule(context, imported, requestId)
+            }
+
+            completion.await()
+        } finally {
+            ProfileUpdateCoordinator.cancel(requestId)
         }
     }
 

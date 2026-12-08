@@ -20,6 +20,7 @@ import com.github.kr328.clash.service.util.importedDir
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class ProfileReceiver : BroadcastReceiver() {
@@ -68,12 +69,22 @@ class ProfileReceiver : BroadcastReceiver() {
             context.getSystemService<AlarmManager>()?.cancel(intent)
         }
 
-        fun schedule(context: Context, imported: Imported) {
+        fun schedule(context: Context, imported: Imported, requestId: UUID? = null) {
             val intent = pendingIntentOf(context, imported)
 
             context.getSystemService<AlarmManager>()?.cancel(intent)
 
-            intent.send(context, 0, null)
+            if (requestId == null) {
+                intent.send(context, 0, null)
+            } else {
+                context.sendBroadcast(
+                    Intent(Intents.ACTION_PROFILE_REQUEST_UPDATE)
+                        .setComponent(ProfileReceiver::class.componentName)
+                        .setPackage(context.packageName)
+                        .setUUID(imported.uuid)
+                        .putExtra(Intents.EXTRA_PROFILE_UPDATE_REQUEST_ID, requestId.toString())
+                )
+            }
         }
 
         fun scheduleNext(context: Context, imported: Imported) {
