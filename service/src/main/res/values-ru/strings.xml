@@ -18,4 +18,7 @@
     <string name="provider_files">Файлы провайдера</string>
     <string name="profile_updater">Обновление профиля</string>
     <string name="profile_updating">Профиль обновляется</string>
+    <string name="network_policy_paused">Трафик приостановлен правилом Wi-Fi</string>
+    <string name="network_policy_direct">Правило Wi-Fi: прямое подключение</string>
+    <string name="network_policy_stop">Остановить</string>
 </resources>

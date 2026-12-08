@@ -16,4 +16,7 @@
     <string name="provider_files">外部リソースファイル</string>
     <string name="profile_updater">プロファイルの更新</string>
     <string name="profile_updating">プロファイルを更新中</string>
+    <string name="network_policy_paused">Wi-Fiルールにより通信を一時停止中</string>
+    <string name="network_policy_direct">Wi-Fiルール: 直接接続</string>
+    <string name="network_policy_stop">停止</string>
 </resources>

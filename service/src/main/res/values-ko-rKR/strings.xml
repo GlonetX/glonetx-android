@@ -16,4 +16,7 @@
     <string name="provider_files">외부 리소스 파일</string>
     <string name="profile_updater">구성 파일 업데이트</string>
     <string name="profile_updating">구성 파일 업데이트 중</string>
+    <string name="network_policy_paused">Wi-Fi 규칙으로 트래픽 일시 정지됨</string>
+    <string name="network_policy_direct">Wi-Fi 규칙: 직접 연결</string>
+    <string name="network_policy_stop">중지</string>
 </resources>

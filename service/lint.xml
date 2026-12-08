@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Room's generated implementation legitimately calls AndroidX internal APIs. -->
+    <issue id="RestrictedApi">
+        <ignore path="**/build/generated/ksp/**" />
+    </issue>
+</lint>
