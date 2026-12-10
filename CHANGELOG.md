@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Subscription updates now accept Base64-encoded proxy URI lists and convert them into a valid Clash configuration.
 - Scoped service lint suppression for Room-generated code and added missing network-policy translations.
 - Subscription updates now keep their progress animation visible until the background update finishes and refresh the list immediately afterwards.
 

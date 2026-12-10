@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,22 @@ func TestProviderInventoryIsSemantic(t *testing.T) {
 	_, e = Inventory(path, "", `{"proxy-providers":{"conflict":{"type":"file","path":"hand-looking.yaml"}}}`)
 	if e == nil {
 		t.Fatal("file/http path conflict accepted")
+	}
+}
+
+func TestProviderInventoryAcceptsProxySubscription(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	data := []byte(base64.StdEncoding.EncodeToString([]byte("trojan://secret@example.com:443#Example\n")))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Inventory(path, "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HasProviderURL || len(got.RemotePaths) != 0 || len(got.LocalPaths) != 0 {
+		t.Fatalf("unexpected inventory: %+v", got)
 	}
 }
 

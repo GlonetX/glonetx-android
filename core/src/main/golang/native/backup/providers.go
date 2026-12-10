@@ -63,7 +63,9 @@ func Inventory(configPath, secretKeys, override string) (ProviderInventory, erro
 	}
 	cfg := providerConfig{}
 	if e = yaml.Unmarshal(data, &cfg); e != nil {
-		return result, errors.New("cannot parse profile for backup")
+		if _, ok := common.DecodeProxySubscription(data); !ok {
+			return result, errors.New("cannot parse profile for backup")
+		}
 	}
 	if strings.TrimSpace(override) != "" {
 		if e = json.Unmarshal([]byte(override), &cfg); e != nil {
