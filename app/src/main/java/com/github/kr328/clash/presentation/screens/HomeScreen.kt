@@ -26,13 +26,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.presentation.*
@@ -60,8 +59,8 @@ private fun formatUptime(seconds:Long):String {
 @Composable fun HomeScreen(state: HomeState, preferences: UiPreferences, settings: SettingsSnapshot?, onToggle:()->Unit, onMode:(TunnelState.Mode)->Unit, onNavigate:(String)->Unit, onRefreshIp:()->Unit, onPreferences:((UiPreferences)->UiPreferences)->Unit, onHeaderVisible:(Boolean)->Unit) {
     var edit by rememberSaveable{mutableStateOf(false)}
     val listState = rememberLazyGridState()
-    LaunchedEffect(listState.firstVisibleItemIndex) {
-        onHeaderVisible(listState.firstVisibleItemIndex == 0)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 }.collect { onHeaderVisible(it) }
     }
     var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(state.connected) {
@@ -79,28 +78,24 @@ private fun formatUptime(seconds:Long):String {
     val order=(preferences.dashboardWidgetOrder+widgets).distinct().filter{it in widgets&&it !in preferences.dashboardCardHidden}
     LazyVerticalGrid(columns=GridCells.Adaptive(170.dp),state=listState,contentPadding=PaddingValues(20.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item(span={GridItemSpan(maxLineSpan)}) {
-            var cardPosition by remember { mutableStateOf(Offset.Zero) }
-            var cardSize by remember { mutableStateOf(IntSize.Zero) }
+            var card by remember { mutableStateOf<LayoutCoordinates?>(null) }
             var buttonCenter by remember { mutableStateOf<Offset?>(null) }
             val view = LocalView.current
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape=RoundedCornerShape(28.dp),
-                modifier=Modifier.onGloballyPositioned {
-                    cardPosition = it.positionInRoot()
-                    cardSize = it.size
-                },
+                modifier=Modifier.onGloballyPositioned { card = it },
             ) {
                 Box {
                     FluidConnectionBackground(
                         connected = state.connected,
-                        origin = buttonCenter?.let { it - cardPosition },
-                        size = cardSize,
+                        origin = buttonCenter,
+                        modifier = Modifier.matchParentSize(),
                         color = MaterialTheme.colorScheme.primaryContainer,
                     )
                     if (state.connected) {
                         NetworkChartBackground(
-                            points = state.history.takeLast(60),
+                            points = state.history,
                             modifier = Modifier.matchParentSize(),
                         )
                     }
@@ -152,7 +147,14 @@ private fun formatUptime(seconds:Long):String {
                                     onToggle()
                                 },
                                 enabled=!state.loading,
-                                modifier=Modifier.size(52.dp).onGloballyPositioned { buttonCenter = it.positionInRoot() },
+                                modifier=Modifier.size(52.dp).onGloballyPositioned { button ->
+                                    val parent = card ?: return@onGloballyPositioned
+                                    if (parent.isAttached) {
+                                        buttonCenter = parent.localPositionOf(
+                                            button, Offset(button.size.width / 2f, button.size.height / 2f)
+                                        )
+                                    }
+                                },
                             ){Icon(Icons.Default.PowerSettingsNew,if(state.connected)text("Disconnect","断开")else text("Connect","连接"),Modifier.size(26.dp))}
                         }
                 if(settings?.trafficPolicy==TrafficPolicy.Paused) StatusBanner(Icons.Default.PauseCircleOutline,text("Traffic paused by your network policy","网络策略已暂停流量"),tint=MaterialTheme.colorScheme.error)
@@ -240,28 +242,23 @@ private fun formatUptime(seconds:Long):String {
 private fun FluidConnectionBackground(
     connected: Boolean,
     origin: Offset?,
-    size: IntSize,
+    modifier: Modifier,
     color: Color,
 ) {
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(if (connected) 1f else 0f) }
     LaunchedEffect(connected) {
         progress.animateTo(
             targetValue = if (connected) 1f else 0f,
             animationSpec = tween(
-                durationMillis = if (connected) 850 else 420,
+                durationMillis = if (connected) 440 else 300,
                 easing = FastOutSlowInEasing,
             ),
         )
     }
-    Canvas(Modifier.fillMaxSize()) {
-        if (origin != null && size.width > 0 && size.height > 0) {
-            drawFluidBlob(
-                progress = progress.value,
-                origin = origin,
-                size = Size(size.width.toFloat(), size.height.toFloat()),
-                color = color,
-            )
-        }
+    Canvas(modifier) {
+        val fraction = progress.value
+        if (fraction >= 1f) drawRect(color)
+        else if (fraction > 0f && origin != null) drawFluidBlob(fraction, origin, size, color)
     }
 }
 
@@ -272,19 +269,9 @@ private fun DrawScope.drawFluidBlob(
     color: Color,
 ) {
     if (progress <= 0f) return
-    val target = Offset(0f, size.height)
-    val center = Offset(
-        x = origin.x + (target.x - origin.x) * progress,
-        y = origin.y + (target.y - origin.y) * progress,
-    )
-    val corners = listOf(
-        Offset.Zero,
-        Offset(size.width, 0f),
-        Offset(0f, size.height),
-        Offset(size.width, size.height),
-    )
-    val maxRadius = corners.maxOf { (it - center).getDistance() } * 1.2f
-    val radius = maxRadius * progress
+    val center = origin
+    val farthest = Offset(maxOf(origin.x, size.width - origin.x), maxOf(origin.y, size.height - origin.y))
+    val radius = farthest.getDistance() * 1.12f * progress
     val path = Path()
     val steps = 64
     for (index in 0..steps) {

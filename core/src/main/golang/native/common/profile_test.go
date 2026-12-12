@@ -61,3 +61,21 @@ func TestUnmarshalProfileRejectsMalformedYaml(t *testing.T) {
 		t.Fatalf("error = %v, want YAML parse error", err)
 	}
 }
+
+func TestSubscriptionReservedNames(t *testing.T) {
+	cfg, err := UnmarshalProfile([]byte("trojan://secret@example.org:443#DIRECT\ntrojan://secret@example.org:443#GLOBAL\ntrojan://secret@example.org:443#DIRECT%20%281%29"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := cfg.ProxyGroup[0]["proxies"].([]string)
+	if len(names) != 4 || names[3] != "DIRECT" {
+		t.Fatalf("selector: %v", names)
+	}
+	seen := map[string]bool{"DIRECT": true, "GLOBAL": true}
+	for i, proxy := range cfg.Proxy {
+		if names[i] != proxy["name"] || seen[names[i]] {
+			t.Fatalf("invalid names: %v", names)
+		}
+		seen[names[i]] = true
+	}
+}

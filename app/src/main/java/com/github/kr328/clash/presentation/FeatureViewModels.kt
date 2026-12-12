@@ -38,6 +38,28 @@ class FeatureViewModel(application: Application, val saved: SavedStateHandle) : 
         try { block() } catch(e: CancellationException) { throw e } catch(e: Exception) { error.value=e.message ?: "Operation failed" }
         finally { busy.value=false }
     }
+    val updatingProfileId = MutableStateFlow<java.util.UUID?>(null)
+
+    fun updateProfiles(targets: List<Profile>) = action {
+        try {
+            var failure: Exception? = null
+            for (profile in targets) {
+                updatingProfileId.value = profile.uuid
+                try {
+                    repository.update(profile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = e
+                }
+            }
+            profiles.value = repository.profiles()
+            failure?.let { throw it }
+        } finally {
+            updatingProfileId.value = null
+        }
+    }
+
     fun loadProfiles() = action { profiles.value=repository.profiles() }
     fun loadProviders() = action { providers.value=repository.providers() }
     fun loadGroups(exclude: Boolean) = action { groups.value=repository.groups(exclude) }

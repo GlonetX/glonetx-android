@@ -31,17 +31,27 @@ func UnmarshalProfile(data []byte) (*mihomoconfig.RawConfig, error) {
 	rawConfig.ProxyGroup = []map[string]any{{
 		"name":    "GLOBAL",
 		"type":    "select",
-		"proxies": proxyNames(proxies),
+		"proxies": assignProxyNames(proxies),
 	}}
 	rawConfig.Rule = []string{"MATCH,GLOBAL"}
 
 	return rawConfig, nil
 }
 
-func proxyNames(proxies []map[string]any) []string {
+func assignProxyNames(proxies []map[string]any) []string {
+	// Reserve the built-in outbound names and the generated selector.
+	used := map[string]bool{"DIRECT": true, "REJECT": true, "REJECT-DROP": true, "COMPATIBLE": true, "PASS": true, "PASS-RULE": true, "GLOBAL": true}
+	next := make(map[string]int)
 	names := make([]string, 0, len(proxies)+1)
 	for _, proxy := range proxies {
 		if name, ok := proxy["name"].(string); ok && name != "" {
+			base := name
+			for used[name] {
+				next[base]++
+				name = fmt.Sprintf("%s (%d)", base, next[base])
+			}
+			used[name] = true
+			proxy["name"] = name
 			names = append(names, name)
 		}
 	}

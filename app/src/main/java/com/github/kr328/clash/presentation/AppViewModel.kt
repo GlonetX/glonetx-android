@@ -95,7 +95,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application), Br
             val now = android.os.SystemClock.elapsedRealtime()
             _home.update { it.copy(upload = traffic.trafficUploadValue(), download = traffic.trafficDownloadValue(),
                 totalUpload = total.trafficUploadValue(), totalDownload = total.trafficDownloadValue(), memory = memory, connections = connections,
-                history = ((if (resetHistory) emptyList() else it.history.filter { point -> now - point.sampledAt < if (interval == 5_000L) 300_000L else 900_000L }) + TrafficPoint(traffic.trafficUploadValue(), traffic.trafficDownloadValue(), now)).takeLast(if (interval == 5_000L) 60 else 900), error = null) }
+                history = ((if (resetHistory) emptyList() else it.history.filter { point -> now - point.sampledAt < if (interval == 5_000L) 300_000L else 900_000L }) + TrafficPoint(traffic.trafficUploadValue(), traffic.trafficDownloadValue(), now)).takeLast(60), error = null) }
         } catch(e: CancellationException) { throw e } catch(e: Exception) { _home.update { it.copy(error = e.message) } }
     }
     fun setMode(mode: TunnelState.Mode) = launchAction { repository.mode(mode); refresh() }

@@ -40,12 +40,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.github.kr328.clash.remote.Remote
@@ -102,13 +101,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         acceptNavigation(intent)
         setContent { ApplicationScreen(this) }
-    }
-    override fun onResume() {
-        super.onResume()
-        lifecycleScope.launch {
-            val token = withContext(Dispatchers.IO) { Remote.service.remote.get().settings().getControlToken() }
-            setupShortcuts(token)
-        }
     }
     internal fun setupShortcuts(token: String) {
         val aliasState = packageManager.getComponentEnabledSetting(
@@ -271,7 +263,6 @@ class MainActivity : ComponentActivity() {
         }
     }
     val snapshot by model.settings.collectAsStateWithLifecycle()
-    val home by model.home.collectAsStateWithLifecycle()
     val prefs = snapshot?.ui ?: com.github.kr328.clash.service.settings.UiPreferences()
     var homeHeaderVisible by remember { mutableStateOf(true) }
     LaunchedEffect(snapshot?.ui?.hideFromRecents) {
@@ -280,23 +271,32 @@ class MainActivity : ComponentActivity() {
         }.onFailure { model.message(it.message ?: "Unable to change recent tasks") } }
     }
     LaunchedEffect(snapshot?.ui?.hideAppIcon) {
-        snapshot?.ui?.let { ui -> runCatching {
-            activity.packageManager.setComponentEnabledSetting(
-                ComponentName(activity.packageName, "com.github.kr328.clash.MainActivityAlias"),
-                if (ui.hideAppIcon) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-            if (ui.hideAppIcon) {
-                ShortcutManagerCompat.removeAllDynamicShortcuts(activity)
-            } else {
-                activity.lifecycleScope.launch {
-                    val token = withContext(Dispatchers.IO) {
-                        Remote.service.remote.get().settings().getControlToken()
+        val hidden = snapshot?.ui?.hideAppIcon ?: return@LaunchedEffect
+        activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                withContext(Dispatchers.IO) {
+                    val alias = ComponentName(activity, "com.github.kr328.clash.MainActivityAlias")
+                    val manager = activity.packageManager
+                    val current = manager.getComponentEnabledSetting(alias)
+                    val enabled = current == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                        current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                    if (hidden == enabled) {
+                        manager.setComponentEnabledSetting(
+                            alias,
+                            if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
                     }
-                    activity.setupShortcuts(token)
+                    if (hidden) ShortcutManagerCompat.removeAllDynamicShortcuts(activity)
+                    else activity.setupShortcuts(Remote.service.remote.get().settings().getControlToken())
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                model.message(e.message ?: "Unable to change the launcher icon")
             }
-        }.onFailure { model.message(it.message ?: "Unable to change the launcher icon") } }
+        }
     }
     val snackbar = remember { SnackbarHostState() }
     var proxyQuery by rememberSaveable { mutableStateOf("") }
@@ -322,10 +322,10 @@ class MainActivity : ComponentActivity() {
                     is AppUpdate.CheckResult.Failed -> {
                         val detail = result.error.message?.takeIf { it.isNotBlank() }
                             ?: result.error.javaClass.simpleName
-                        model.message("Unable to check for updates: $detail")
+                        if (notify) model.message("Unable to check for updates: $detail")
                     }
                 }
-                if (!notify && result !is AppUpdate.CheckResult.Failed) AppUpdate.markChecked(activity)
+                if (!notify) AppUpdate.markChecked(activity, failed = result is AppUpdate.CheckResult.Failed)
             } finally { updateBusy = false }
         }
     }
@@ -536,7 +536,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     val localizedContext = remember(currentContext, localizedConfiguration) { currentContext.createConfigurationContext(localizedConfiguration) }
-    fun selectDestination(target: String) { nav.navigate(target) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } }
+    fun selectDestination(target: String) { if (route == target) return; nav.navigate(target) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } }
     CompositionLocalProvider(
         LocalActivityResultRegistryOwner provides activity,
         LocalConfiguration provides localizedConfiguration,
@@ -559,7 +559,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     "profiles" -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Profiles", style = MaterialTheme.typography.titleLarge)
+                        Text(text("Profiles", "订阅配置"), style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.width(12.dp))
                         TopBarSearchField(profileQuery, { profileQuery = it }, text("Search subscriptions", "搜索订阅"), Modifier.weight(1f))
                         IconButton(onClick = { nav.navigate("new-profile") }) {
@@ -582,6 +582,7 @@ class MainActivity : ComponentActivity() {
                         TopBarSearchField(connectionQuery, { connectionQuery = it }, text("Host, process, rule…", "主机、进程、规则…"), Modifier.weight(1f))
                     }
                     "home" -> Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val home by model.home.collectAsStateWithLifecycle()
                         Text("GlonetX", style = MaterialTheme.typography.titleMedium)
                         if (homeHeaderVisible) {
                             Row(

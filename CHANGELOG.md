@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show one progress indicator for the subscription being updated, keeping card positions stable during batch updates.
+- Center the connection animation on the power button, avoid replaying it on return, and reduce work during navigation, traffic updates and list filtering.
+- Retry failed automatic app update checks after an hour without interrupting startup. Manual checks still report errors.
+- Handle reserved node names, escaped Hysteria2 passwords, and IPv6 port hopping in URI subscriptions.
+- Sync the Android kernel with mihomo Alpha through af0c8cd6, restore hotspot routing with private-network bypass and correct TUN error logging.
+
 - Subscription updates now accept Base64-encoded proxy URI lists and convert them into a valid Clash configuration.
 - Scoped service lint suppression for Room-generated code and added missing network-policy translations.
 - Subscription updates now keep their progress animation visible until the background update finishes and refresh the list immediately afterwards.

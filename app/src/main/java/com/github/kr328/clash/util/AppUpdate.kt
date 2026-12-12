@@ -50,13 +50,15 @@ object AppUpdate {
         val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
         val last = prefs.getLong(LAST_CHECK_PREF, 0)
 
-        return System.currentTimeMillis() - last > CHECK_INTERVAL
+        val interval = if (prefs.getBoolean("last_check_failed", false)) TimeUnit.HOURS.toMillis(1) else CHECK_INTERVAL
+        return System.currentTimeMillis() - last > interval
     }
 
-    fun markChecked(context: Context) {
+    fun markChecked(context: Context, failed: Boolean = false) {
         context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
             .edit()
             .putLong(LAST_CHECK_PREF, System.currentTimeMillis())
+            .putBoolean("last_check_failed", failed)
             .apply()
     }
 

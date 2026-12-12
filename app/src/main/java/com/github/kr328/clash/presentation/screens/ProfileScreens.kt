@@ -3,7 +3,6 @@ package com.github.kr328.clash.presentation.screens
 import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,7 +30,6 @@ import com.github.kr328.clash.presentation.FeatureViewModel
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.settings.UiPreferences
 import com.github.kr328.clash.service.settings.SubscriptionAnnotation
-import kotlinx.coroutines.CancellationException
 import java.text.DateFormat
 import java.util.Date
 
@@ -58,28 +55,27 @@ import java.util.Date
     var deleting by remember { mutableStateOf<Profile?>(null) }
     var sharing by remember { mutableStateOf<Profile?>(null) }
     var annotating by remember { mutableStateOf<Profile?>(null) }
-    var updatingIds by remember { mutableStateOf(emptySet<String>()) }
+    val updatingId by model.updatingProfileId.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    LaunchedEffect(Unit) { model.loadProfiles() }
+    val visibleProfiles = remember(profiles, query, preferences.subscriptionMetadata) {
+        if (query.isBlank()) profiles else profiles.filter { p ->
+            val annotation = preferences.subscriptionMetadata[p.uuid.toString()]
+            p.name.contains(query,true) || annotation?.tag?.contains(query,true)==true ||
+                annotation?.note?.contains(query,true)==true
+        }
+    }
+    LaunchedEffect(model) { if (!model.busy.value) model.loadProfiles() }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding=PaddingValues(start=20.dp,end=20.dp,top=4.dp,bottom=96.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(error!=null) item { ErrorState(error!!){model.loadProfiles()} }
-            if(busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if(busy && visibleProfiles.none { it.uuid == updatingId }) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if(profiles.isEmpty()&&!busy) item { EmptyState(text("Add a subscription to get started","添加订阅后开始连接")){Button(onClick=onCreate){Text(text("Add subscription","添加订阅"))}} }
-        items(profiles.filter { p -> val annotation=preferences.subscriptionMetadata[p.uuid.toString()]; p.name.contains(query,true) || annotation?.tag?.contains(query,true)==true || annotation?.note?.contains(query,true)==true },key={it.uuid.toString()}) { p ->
-            val updating = p.uuid.toString() in updatingIds
-            val cardAlpha by animateFloatAsState(if (updating) 0.55f else 1f, label = "profileCardAlpha")
-            ElevatedCard(Modifier.fillMaxWidth().graphicsLayer { alpha = cardAlpha }) {
+        items(visibleProfiles,key={it.uuid.toString()}) { p ->
+            val updating = p.uuid == updatingId
+            ElevatedCard(Modifier.fillMaxWidth()) {
                 var menu by remember(p.uuid) { mutableStateOf(false) }
                 Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    if (updating) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text(text("Updating…", "更新中…"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         RadioButton(p.active,modifier=Modifier.size(24.dp),enabled=p.imported&&!busy,onClick={model.action{model.repository.activate(p);model.loadProfiles()}})
                         Spacer(Modifier.width(8.dp))
@@ -87,25 +83,20 @@ import java.util.Date
                             Text(p.name,style=MaterialTheme.typography.titleMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                                 Icon(when(p.type){Profile.Type.Url->Icons.Default.Link;Profile.Type.File->Icons.Default.Description;else->Icons.Default.Extension},null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(when(p.type){Profile.Type.Url->text("Link","链接");Profile.Type.File->text("Local file","本地文件");else->text("External provider","外部 Provider")},style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (updating) text("Updating…", "更新中…") else when(p.type){Profile.Type.Url->text("Link","链接");Profile.Type.File->text("Local file","本地文件");else->text("External provider","外部 Provider")},style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Box {
-                            IconButton(onClick={menu=true}) { Icon(Icons.Default.MoreVert, text("More", "更多")) }
+                            if (updating) {
+                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                }
+                            } else IconButton(onClick={menu=true}) { Icon(Icons.Default.MoreVert, text("More", "更多")) }
                             DropdownMenu(menu,{menu=false}) {
                                 DropdownMenuItem(text={Text(text("Edit","编辑"))},leadingIcon={Icon(Icons.Default.Edit,null)},onClick={menu=false;onEdit(p.uuid.toString())})
                                 DropdownMenuItem(text={Text(text("Update","更新"))},leadingIcon={Icon(Icons.Default.Refresh,null)},enabled=!busy&&p.imported&&p.type!=Profile.Type.File,onClick={
                                     menu=false
-                                    val id=p.uuid.toString()
-                                    updatingIds=updatingIds+id
-                                    model.action{
-                                        try{
-                                            model.repository.update(p)
-                                            model.profiles.value=model.repository.profiles()
-                                        }finally{
-                                            updatingIds=updatingIds-id
-                                        }
-                                    }
+                                    model.updateProfiles(listOf(p))
                                 })
                                 DropdownMenuItem(text={Text(text("Tag and note","标签和备注"))},leadingIcon={Icon(Icons.Default.Label,null)},onClick={menu=false;annotating=p})
                                 DropdownMenuItem(text={Text(text("Duplicate","复制"))},leadingIcon={Icon(Icons.Default.ContentCopy,null)},enabled=!busy&&p.imported,onClick={menu=false;model.action{onEdit(model.repository.clone(p))}})
@@ -133,29 +124,7 @@ import java.util.Date
             ExtendedFloatingActionButton(
                 onClick = {
                     val targets = profiles.filter { it.imported && it.type != Profile.Type.File }
-                    val ids = targets.map { it.uuid.toString() }.toSet()
-                    updatingIds = updatingIds + ids
-                    model.action {
-                        try {
-                            var failure: Exception? = null
-                            targets.forEach { profile ->
-                                val id = profile.uuid.toString()
-                                try {
-                                    model.repository.update(profile)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    failure = e
-                                } finally {
-                                    updatingIds = updatingIds - id
-                                }
-                            }
-                            model.profiles.value = model.repository.profiles()
-                            failure?.let { throw it }
-                        } finally {
-                            updatingIds = updatingIds - ids
-                        }
-                    }
+                    model.updateProfiles(targets)
                 },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
                 icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
@@ -241,7 +210,7 @@ import java.util.Date
         item{OutlinedTextField(p.ageSecretKey.orEmpty(),{s->model.editProfile{it.copy(ageSecretKey=s.ifBlank{null})}},Modifier.fillMaxWidth(),label={Text(text("age decryption key","age 解密密钥"))},visualTransformation=if(showSecret)androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={IconButton(onClick={showSecret=!showSecret}){Icon(Icons.Default.Visibility,null)}},enabled=!busy)}
         item{InfoCard(text("Configuration and provider files","配置和 Provider 文件"),onClick={filesVisited=true;onFiles(id)},trailing={Icon(Icons.Default.FolderOpen,null)})}
         if(error!=null)item{ErrorState(error!!){model.error.value=null}}
-        if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth());progress?.let{Text(it,style=MaterialTheme.typography.bodySmall)}}
+        if(busy)item{if(p.type == Profile.Type.File) LinearProgressIndicator(Modifier.fillMaxWidth());progress?.let{Text(it,style=MaterialTheme.typography.bodySmall)}}
         if (p.type != Profile.Type.File) {
             item {
                 OutlinedButton(

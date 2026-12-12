@@ -92,7 +92,7 @@ import java.util.Date
         }
     }
     LaunchedEffect(selected) {
-        if (selected.isNotBlank()) onPrefs { it.copy(proxyLastGroup = selected) }
+        if (selected.isNotBlank() && selected != prefs.proxyLastGroup) onPrefs { it.copy(proxyLastGroup = selected) }
     }
     Column(Modifier.fillMaxSize()) {
         if(groups.isNotEmpty()) {
@@ -115,7 +115,10 @@ import java.util.Date
             Text(localizedGroupName(group?.type.orEmpty()),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
             TextButton(enabled=selected.isNotBlank()&&!busy,onClick={model.action{model.repository.healthCheck(selected);model.group.value=model.repository.group(selected,sort)}}){Icon(Icons.Default.Speed,null);Text(text("Test latency","测速"))}
         }
-        val nodes=group?.proxies.orEmpty().filter{it.name.contains(query,true)||it.title.contains(query,true)}
+        val nodes = remember(group, query) {
+            val proxies = group?.proxies.orEmpty()
+            if (query.isBlank()) proxies else proxies.filter { it.name.contains(query,true) || it.title.contains(query,true) }
+        }
         if(nodes.isEmpty()&&!busy)EmptyState(text("No nodes. Select a subscription and connect.","没有节点，请选择订阅并连接。"))
         if (prefs.proxyViewMode == "List") {
             LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -228,9 +231,19 @@ import java.util.Date
             while (!paused) { model.loadConnections().join(); delay(if (prefs.lightweightMode) 5_000 else 1_500) }
         }
     }
-    var rows=list.filter{query.isBlank()||listOf(it.host,it.destination,it.process.orEmpty(),it.rule.orEmpty(),it.chains.orEmpty()).any{s->s.contains(query,true)}}
-    rows=when(prefs.connectionsSort){"Time"->rows.sortedByDescending{it.start};"Name"->rows.sortedBy{it.host};else->rows.sortedByDescending{it.upload+it.download}}
-    if(prefs.connectionsSortReversed)rows=rows.reversed()
+    val rows = remember(list, query, prefs.connectionsSort, prefs.connectionsSortReversed) {
+        val filtered = if (query.isBlank()) list else list.filter {
+            it.host.contains(query,true) || it.destination.contains(query,true) ||
+                it.process.orEmpty().contains(query,true) || it.rule.orEmpty().contains(query,true) ||
+                it.chains.orEmpty().contains(query,true)
+        }
+        val sorted = when(prefs.connectionsSort) {
+            "Time" -> filtered.sortedByDescending { it.start }
+            "Name" -> filtered.sortedBy { it.host }
+            else -> filtered.sortedByDescending { it.upload + it.download }
+        }
+        if (prefs.connectionsSortReversed) sorted.asReversed() else sorted
+    }
     LazyColumn(contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         item{InfoCard(text("Active connections","活动连接"),"${list.size} ${text("connections","个连接")}",icon=Icons.Default.Lan)}
         item{Row{FilterChip(paused,{paused=!paused},label={Text(text("Pause","暂停"))});Spacer(Modifier.width(8.dp));FilterChip(prefs.connectionsGroupByProcess,{onPrefs{it.copy(connectionsGroupByProcess=!it.connectionsGroupByProcess)}},label={Text(text("Group","分组"))});TextButton(onClick={onPrefs{it.copy(connectionsSort=when(it.connectionsSort){"Size"->"Time";"Time"->"Name";else->"Size"})}}){Text(when(prefs.connectionsSort){"Time"->text("Time","时间");"Name"->text("Name","名称");else->text("Size","大小")});Icon(if(prefs.connectionsSortReversed)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,null)};IconButton(onClick={onPrefs{it.copy(connectionsSortReversed=!it.connectionsSortReversed)}}){Icon(Icons.Default.Sort,null)}}}
