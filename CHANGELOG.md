@@ -7,27 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [12.13.8] - 2026-12-12
+
 ### Changed
 
 - Use a floating glass navigation bar, compact proxy cards, a connection list and clearer labels for external proxy and rule sources. Subscription cards show remaining data and time.
-
 - Android release and prerelease APKs now use a new signing key. Older installations signed with the previous key require a fresh install. Export and verify a backup before uninstalling to avoid losing subscriptions and settings.
-
 - Renamed the remaining project, native logging, and subscription user-agent identifiers to GlonetX.
 
 ### Fixed
 
 - Return directly to the dashboard when tapping Home from Proxies or Settings.
-
 - Request Clash-compatible subscriptions by default to retrieve groups, data quotas and expiry. Honor custom user agents and show the GLOBAL selector for URI-only subscriptions in rule mode.
 - Display the latest latency test outcome and distinguish failed probes from untested nodes.
-
 - Show one progress indicator for the subscription being updated, keeping card positions stable during batch updates.
 - Center the connection animation on the power button, avoid replaying it on return, and reduce work during navigation, traffic updates and list filtering.
 - Retry failed automatic app update checks after an hour without interrupting startup. Manual checks still report errors.
 - Handle reserved node names, escaped Hysteria2 passwords, and IPv6 port hopping in URI subscriptions.
 - Sync the Android kernel with mihomo Alpha through af0c8cd6, restore hotspot routing with private-network bypass and correct TUN error logging.
-
 - Subscription updates now accept Base64-encoded proxy URI lists and convert them into a valid Clash configuration.
 - Scoped service lint suppression for Room-generated code and added missing network-policy translations.
 - Subscription updates now keep their progress animation visible until the background update finishes and refresh the list immediately afterwards.
