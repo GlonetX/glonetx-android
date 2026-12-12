@@ -34,7 +34,7 @@ fun SettingsScreen(
     if (snapshot == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     val r = snapshot.desired
     val u = snapshot.ui
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(16.dp,16.dp,16.dp,16.dp + LocalDockPadding.current), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (snapshot.pendingRestartFields.isNotEmpty()) item {
             ElevatedCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -66,7 +66,7 @@ fun SettingsScreen(
                 }
                 item {
                     SettingSection(text("Tools and diagnostics", "工具与诊断")) {
-                        SettingAction(text("Providers", "Providers"), icon=Icons.Default.Dns) { onNavigate("providers") }
+                        SettingAction(text("Proxy & rule sources", "代理与规则源"), text("Refresh external lists used by the current profile", "更新当前配置引用的节点列表和分流规则"), icon=Icons.Default.Dns) { onNavigate("providers") }
                         SettingAction(text("Connections", "连接"), icon=Icons.Default.Lan) { onNavigate("connections") }
                         SettingAction(text("IP quality", "IP 质量"), icon=Icons.Default.VerifiedUser) { onNavigate("quality") }
                         SettingAction(text("Network tools", "网络工具"), icon=Icons.Default.Speed) { onNavigate("latency") }
@@ -164,7 +164,8 @@ fun SettingSection(title: String, content: @Composable ColumnScope.() -> Unit) {
         )
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            colors = CardDefaults.cardColors(containerColor = glassTint()),
+            border = glassEdge(),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         ) {
             Column(Modifier.padding(vertical = 4.dp), content = content)

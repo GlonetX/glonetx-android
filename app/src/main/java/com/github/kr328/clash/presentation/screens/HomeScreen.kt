@@ -76,13 +76,14 @@ private fun formatUptime(seconds:Long):String {
         if (state.connected) onRefreshIp()
     }
     val order=(preferences.dashboardWidgetOrder+widgets).distinct().filter{it in widgets&&it !in preferences.dashboardCardHidden}
-    LazyVerticalGrid(columns=GridCells.Adaptive(170.dp),state=listState,contentPadding=PaddingValues(20.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    LazyVerticalGrid(columns=GridCells.Adaptive(170.dp),state=listState,contentPadding=PaddingValues(20.dp,16.dp,20.dp,20.dp + LocalDockPadding.current),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item(span={GridItemSpan(maxLineSpan)}) {
             var card by remember { mutableStateOf<LayoutCoordinates?>(null) }
             var buttonCenter by remember { mutableStateOf<Offset?>(null) }
             val view = LocalView.current
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = glassTint(),
+                border = glassEdge(),
                 shape=RoundedCornerShape(28.dp),
                 modifier=Modifier.onGloballyPositioned { card = it },
             ) {
@@ -168,7 +169,7 @@ private fun formatUptime(seconds:Long):String {
             MetricCard(
                 title = widgetTitle(key),
                 icon = widgetIcon(key),
-                modifier = Modifier.height(150.dp),
+                modifier = Modifier.heightIn(min = 146.dp),
                 onClick = when (key) {
                     "connections" -> ({ onNavigate("connections") })
                     "profile" -> ({ onNavigate("profiles") })

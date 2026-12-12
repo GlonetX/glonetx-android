@@ -10,6 +10,7 @@ plugins {
 
 dependencies {
     implementation(libs.zxing.core)
+    implementation("io.github.kyant0:backdrop:1.0.0")
     implementation("androidx.compose.ui:ui:1.10.5")
     implementation("androidx.compose.ui:ui-tooling-preview:1.10.5")
     implementation("androidx.compose.foundation:foundation:1.10.5")

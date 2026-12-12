@@ -73,7 +73,9 @@ import java.util.Date
             if(profiles.isEmpty()&&!busy) item { EmptyState(text("Add a subscription to get started","添加订阅后开始连接")){Button(onClick=onCreate){Text(text("Add subscription","添加订阅"))}} }
         items(visibleProfiles,key={it.uuid.toString()}) { p ->
             val updating = p.uuid == updatingId
-            ElevatedCard(Modifier.fillMaxWidth()) {
+            Surface(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                color = glassTint(), border = if (p.active) androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .65f)) else glassEdge()) {
                 var menu by remember(p.uuid) { mutableStateOf(false) }
                 Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -106,14 +108,26 @@ import java.util.Date
                             }
                         }
                     }
-                    if(p.total>0) {
-                        val used=p.upload+p.download
-                        val percent=((used.toDouble()/p.total)*100).toInt().coerceIn(0,100)
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){Icon(Icons.Default.DataUsage,null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.primary);Text("${text("Traffic","流量")} ${bytes(used)} / ${bytes(p.total)} · $percent%",style=MaterialTheme.typography.bodySmall)}
-                        LinearProgressIndicator(progress={((used.toFloat()/p.total).coerceIn(0f,1f))},modifier=Modifier.fillMaxWidth().height(3.dp))
-                    }
-                    if(p.expire>0) {
-                        MetricDetail(Icons.Default.Event,text("Remaining","剩余"),formatRemainingTime(p.expire))
+                    if (p.total > 0 || p.expire > 0) {
+                        val left = (p.total - p.download - p.upload).coerceIn(0L, p.total.coerceAtLeast(0L))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(text("Traffic left","剩余流量"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (p.total > 0) bytes(left) else "—", style = MaterialTheme.typography.titleMedium)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(text("Time left","剩余时间"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatRemainingTime(p.expire), style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        if (p.total > 0) {
+                            LinearProgressIndicator(progress = { left.toFloat() / p.total }, modifier = Modifier.fillMaxWidth().height(4.dp))
+                            Text(text("Used","已用") + " " + bytes(p.upload+p.download) + " / " + bytes(p.total),
+                                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else if (p.type == Profile.Type.Url && p.imported && !updating) {
+                        Text(text("No usage details supplied. Refresh to check again.", "暂无流量和到期信息，可更新订阅重试。"),
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if(p.updatedAt>0) MetricDetail(Icons.Default.Update,text("Updated","更新"),relativeUpdateTime(p.updatedAt))
                 }

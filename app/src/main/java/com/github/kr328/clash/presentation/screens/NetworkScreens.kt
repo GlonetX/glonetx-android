@@ -1,6 +1,9 @@
 package com.github.kr328.clash.presentation.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,13 +37,28 @@ import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
+internal fun latencyLabel(delay: Int, failed: String, untested: String): String = when {
+    delay < 0 -> failed
+    delay == 0 || delay >= 0xffff -> untested
+    else -> "$delay ms"
+}
+
+@Composable
+private fun LatencyBadge(delay: Int) {
+    val tint = proxyLatencyColor(delay)
+    Text(latencyLabel(delay, text("Failed","失败"), text("Not tested","未测试")),
+        Modifier.background(tint.copy(alpha = .10f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
 @Composable private fun proxyLatencyColor(delay: Int): Color {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     return when {
-        delay <= 0 -> colors.onSurfaceVariant
+        delay < 0 -> colors.error
+        delay == 0 || delay >= 0xffff -> colors.onSurfaceVariant
         delay <= 200 -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
-        delay <= 500 -> if (dark) Color(0xFFFFD54F) else Color(0xFFF9A825)
+        delay <= 500 -> if (dark) Color(0xFFFFD54F) else Color(0xFF915900)
         else -> colors.error
     }
 }
@@ -63,6 +81,7 @@ import java.util.Date
 @Composable fun ProxyScreen(prefs:UiPreferences,query:String,onPrefs:((UiPreferences)->UiPreferences)->Unit,model:FeatureViewModel=viewModel()) {
     val groups by model.groups.collectAsStateWithLifecycle();val group by model.group.collectAsStateWithLifecycle();val busy by model.busy.collectAsStateWithLifecycle();val error by model.error.collectAsStateWithLifecycle()
     var selected by rememberSaveable{mutableStateOf(prefs.proxyLastGroup)}
+    var loadedRevision by remember { mutableIntStateOf(0) }
     val sort=runCatching{ProxySort.valueOf(prefs.proxySort)}.getOrDefault(ProxySort.Default)
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
@@ -82,9 +101,11 @@ import java.util.Date
         kotlinx.coroutines.delay(80)
         model.loadGroups(prefs.proxyExcludeNotSelectable).join()
         val next = selected.takeIf { it in model.groups.value } ?: model.groups.value.firstOrNull().orEmpty()
-        if (next != selected) selected = next
+        selected = next
+        loadedRevision++
     }
-    LaunchedEffect(selected, sort) {
+    LaunchedEffect(selected, sort, loadedRevision) {
+        if (loadedRevision == 0) return@LaunchedEffect
         if (selected.isNotBlank()) {
             model.loadGroup(selected, sort)
         } else {
@@ -107,7 +128,7 @@ import java.util.Date
                 }
             }
         }
-        if(error!=null)ErrorState(error!!){model.loadGroups(prefs.proxyExcludeNotSelectable);if(selected.isNotBlank())model.loadGroup(selected,sort)}
+        if(error!=null)ErrorState(error!!){revision++}
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
             Icon(Icons.Default.AccountTree,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -119,9 +140,12 @@ import java.util.Date
             val proxies = group?.proxies.orEmpty()
             if (query.isBlank()) proxies else proxies.filter { it.name.contains(query,true) || it.title.contains(query,true) }
         }
-        if(nodes.isEmpty()&&!busy)EmptyState(text("No nodes. Select a subscription and connect.","没有节点，请选择订阅并连接。"))
+        if(nodes.isEmpty()&&!busy && error == null) EmptyState(
+            if (query.isNotBlank()) text("No matching nodes","没有匹配的节点")
+            else text("Connect with a subscription and use Rule or Global mode to see nodes.","连接订阅后，切换到规则或全局模式查看节点。")
+        )
         if (prefs.proxyViewMode == "List") {
-            LazyColumn(contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            LazyColumn(contentPadding=PaddingValues(16.dp,4.dp,16.dp,16.dp + LocalDockPadding.current)) {
                 itemsIndexed(nodes,key={_,node->node.name}){index,node->
                     ProxyListRow(
                         node=node,
@@ -139,12 +163,15 @@ import java.util.Date
                 }
             }
         } else {
-            LazyVerticalGrid(columns=GridCells.Fixed(prefs.proxyLine.coerceIn(1,4)),contentPadding=PaddingValues(16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            val columns = prefs.proxyLine.coerceIn(1,4)
+            val showProtocol = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 28) / columns >= 150
+            LazyVerticalGrid(columns=GridCells.Fixed(columns),contentPadding=PaddingValues(14.dp,4.dp,14.dp,16.dp + LocalDockPadding.current),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 items(nodes,key={it.name}){node->
                     ProxyGridCard(
                         node=node,
                         active=node.name==group?.now,
                         density=prefs.proxyDensity,
+                        showProtocol=showProtocol,
                         showFlag=prefs.proxyIconStyle=="Flag",
                         onClick={
                             if(node.isGroup&&node.name in groups)selected=node.name
@@ -160,33 +187,43 @@ import java.util.Date
     }
 }
 
-@Composable private fun ProxyGridCard(node:Proxy,active:Boolean,density:String,showFlag:Boolean,onClick:()->Unit) {
+@Composable private fun ProxyGridCard(node:Proxy,active:Boolean,density:String,showProtocol:Boolean,showFlag:Boolean,onClick:()->Unit) {
+    val c = MaterialTheme.colorScheme
+    val compact = density == "Tight" || density == "Compact"
+    val inset = when { compact -> 9.dp; density == "Loose" -> 16.dp; else -> 12.dp }
+    val flag = if (showFlag) leadingNodeFlag(node.name) else ""
+    val title = node.title.ifBlank { node.name }.let {
+        if (flag.isBlank()) it else it.removePrefix(flag).trimStart().ifBlank { it }
+    }
     Surface(
-        modifier=Modifier.fillMaxWidth().height(150.dp).clickable(onClick=onClick),
-        shape=MaterialTheme.shapes.large,
-        color=if(active)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        border=if(active)androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.primary)else null,
+        onClick = onClick, selected = active, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = if (active) c.primaryContainer.copy(alpha = .88f) else glassTint(),
+        border = if (active) BorderStroke(1.5.dp, c.primary) else glassEdge()
     ) {
-        Column(Modifier.padding(when(density){"Tight", "Compact" -> 12.dp; "Loose" -> 20.dp; else -> 16.dp}),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                if(showFlag) { val flag=leadingNodeFlag(node.name); if(flag.isNotEmpty()) Text(flag,Modifier.padding(end=6.dp)) }
-                Text(node.title.ifBlank{node.name},Modifier.weight(1f),style=MaterialTheme.typography.titleSmall,maxLines=2,overflow=TextOverflow.Ellipsis)
-                if(active)Icon(Icons.Default.Check,null,Modifier.size(16.dp))
+        Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (flag.isEmpty()) title else "$flag $title", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    minLines = if (compact) 1 else 2, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                if (active) Icon(Icons.Default.CheckCircle, null, Modifier.size(17.dp), tint = c.primary)
             }
-            if(density !in listOf("Compact", "Tight")) {
-                Text(node.subtitle.ifBlank{node.type},style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (showProtocol) {
+                    Text(node.subtitle.ifBlank { node.type }, Modifier.weight(1f).padding(end = 4.dp),
+                        style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                LatencyBadge(node.delay)
             }
-            MetricDetail(Icons.Default.NetworkCheck,text("Latency","延迟"),if(node.delay<=0)text("Not tested","未测试")else"${node.delay} ms",tint=proxyLatencyColor(node.delay))
         }
     }
 }
 
 @Composable private fun ProxyListRow(node:Proxy,active:Boolean,showFlag:Boolean,onClick:()->Unit) {
-    Surface(
-        modifier=Modifier.fillMaxWidth().clickable(onClick=onClick),
-        shape=RoundedCornerShape(14.dp),
-        color=if(active)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        border=if(active)androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.primary)else null,
+    Surface(selected = active, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = if(active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp),
@@ -204,7 +241,7 @@ import java.util.Date
                 )
                 Text(node.subtitle.ifBlank{node.type},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
-            Text(if(node.delay<=0)text("Not tested","未测试")else"${node.delay} ms",style=MaterialTheme.typography.labelMedium,color=proxyLatencyColor(node.delay),maxLines=1)
+            LatencyBadge(node.delay)
             if(active)Icon(Icons.Default.Check,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.primary)
         }
     }
@@ -214,12 +251,24 @@ import java.util.Date
     val providers by model.providers.collectAsStateWithLifecycle();val busy by model.busy.collectAsStateWithLifecycle();val error by model.error.collectAsStateWithLifecycle()
     LaunchedEffect(Unit){model.loadProviders()}
     LazyColumn(contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        val typeSummary=providers.groupingBy{it.type}.eachCount().entries.joinToString(" · "){ "${it.key} ${it.value}" }
-        item{InfoCard(text("Providers","Providers"),"${providers.size} ${text("total","个")}" + if(typeSummary.isBlank()) "" else " · $typeSummary",icon=Icons.Default.Dns)}
-        item{Button(enabled=!busy,onClick={model.action{providers.filter{it.vehicleType==Provider.VehicleType.HTTP}.forEach{model.repository.updateProvider(it)};model.providers.value=model.repository.providers()}}){Icon(Icons.Default.Refresh,null);Text(text("Update all","全部更新"))}}
+        item {
+            Text(text("Proxy sources supply nodes. Rule sources decide which traffic uses them. Refresh these lists independently of the subscription.",
+                "代理源提供节点，规则源决定哪些流量走代理。可以单独刷新这些列表，无需更新整个订阅。"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val remote = providers.filter { it.vehicleType == Provider.VehicleType.HTTP }
+        if (remote.isNotEmpty()) item {
+            TextButton(enabled = !busy, onClick = { model.action {
+                remote.forEach { model.repository.updateProvider(it) }
+                model.providers.value = model.repository.providers()
+            } }) {
+                Icon(Icons.Default.Refresh, null)
+                Text(text("Refresh remote sources","刷新远程源") + " (${remote.size})")
+            }
+        }
         if(busy)item{LinearProgressIndicator(Modifier.fillMaxWidth())};if(error!=null)item{ErrorState(error!!){model.loadProviders()}}
-        if(providers.isEmpty()&&!busy)item{EmptyState(text("No providers in the active configuration","当前配置没有 Provider"))}
-        items(providers,key={"${it.type}/${it.name}"}){p->InfoCard(p.name,"${p.type} · ${p.vehicleType}\n${text("Updated","更新于")} ${DateFormat.getDateTimeInstance().format(Date(p.updatedAt))}",icon=Icons.Default.Cloud,trailing={IconButton(enabled=!busy,onClick={model.action{model.repository.updateProvider(p);model.providers.value=model.repository.providers()}}){Icon(Icons.Default.Refresh,text("Update","更新"))}})}
+        if(providers.isEmpty()&&!busy)item{EmptyState(text("No providers in the active configuration","当前配置没有独立的代理源或规则源"))}
+        items(providers,key={"${it.type}/${it.name}"}){p->InfoCard(p.name,"${if(p.type == Provider.Type.Proxy) text("Proxy","代理源") else text("Rule","规则源")} · ${p.vehicleType}\n${text("Updated","更新于")} ${DateFormat.getDateTimeInstance().format(Date(p.updatedAt))}",icon=Icons.Default.Cloud,trailing={if(p.vehicleType == Provider.VehicleType.HTTP) IconButton(enabled=!busy,onClick={model.action{model.repository.updateProvider(p);model.providers.value=model.repository.providers()}}){Icon(Icons.Default.Refresh,text("Update","更新"))}})}
     }
 }
 
@@ -244,21 +293,52 @@ import java.util.Date
         }
         if (prefs.connectionsSortReversed) sorted.asReversed() else sorted
     }
-    LazyColumn(contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item{InfoCard(text("Active connections","活动连接"),"${list.size} ${text("connections","个连接")}",icon=Icons.Default.Lan)}
-        item{Row{FilterChip(paused,{paused=!paused},label={Text(text("Pause","暂停"))});Spacer(Modifier.width(8.dp));FilterChip(prefs.connectionsGroupByProcess,{onPrefs{it.copy(connectionsGroupByProcess=!it.connectionsGroupByProcess)}},label={Text(text("Group","分组"))});TextButton(onClick={onPrefs{it.copy(connectionsSort=when(it.connectionsSort){"Size"->"Time";"Time"->"Name";else->"Size"})}}){Text(when(prefs.connectionsSort){"Time"->text("Time","时间");"Name"->text("Name","名称");else->text("Size","大小")});Icon(if(prefs.connectionsSortReversed)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,null)};IconButton(onClick={onPrefs{it.copy(connectionsSortReversed=!it.connectionsSortReversed)}}){Icon(Icons.Default.Sort,null)}}}
+    LazyColumn(contentPadding=PaddingValues(horizontal=16.dp, vertical=6.dp)) {
+        item { Text(text("Active connections","活动连接") + " · ${rows.size}",
+            style=MaterialTheme.typography.titleMedium, modifier=Modifier.padding(vertical=6.dp)) }
+        item{Row(Modifier.horizontalScroll(rememberScrollState())){FilterChip(paused,{paused=!paused},label={Text(text("Pause","暂停"))});Spacer(Modifier.width(8.dp));FilterChip(prefs.connectionsGroupByProcess,{onPrefs{it.copy(connectionsGroupByProcess=!it.connectionsGroupByProcess)}},label={Text(text("Group","分组"))});TextButton(onClick={onPrefs{it.copy(connectionsSort=when(it.connectionsSort){"Size"->"Time";"Time"->"Name";else->"Size"})}}){Text(when(prefs.connectionsSort){"Time"->text("Time","时间");"Name"->text("Name","名称");else->text("Size","大小")});Icon(if(prefs.connectionsSortReversed)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,null)};IconButton(onClick={onPrefs{it.copy(connectionsSortReversed=!it.connectionsSortReversed)}}){Icon(Icons.Default.Sort,null)}}}
         item{TextButton(onClick={confirmAll=true},enabled=list.isNotEmpty()){Icon(Icons.Default.Close,null);Text("${text("Close all connections","关闭所有连接")} (${list.size})")}}
         if(error!=null)item{ErrorState(error!!){model.loadConnections()}}
         if(rows.isEmpty())item{EmptyState(text("No matching connections","没有匹配的连接"))}
         if(prefs.connectionsGroupByProcess)rows.groupBy{it.process?.ifBlank{null}?:"Unknown"}.forEach{(process,entries)->
-            item(key="group/$process"){InfoCard(process,"${entries.size} ${text("connections","个连接")}",icon=Icons.Default.DeviceHub,onClick={onPrefs{it.copy(connectionsCollapsedGroups=if(process in it.connectionsCollapsedGroups)it.connectionsCollapsedGroups-process else it.connectionsCollapsedGroups+process)}})}
+            item(key="group/$process") {
+                val collapsed = process in prefs.connectionsCollapsedGroups
+                Row(Modifier.fillMaxWidth().clickable {
+                    onPrefs { it.copy(connectionsCollapsedGroups = if (collapsed)
+                        it.connectionsCollapsedGroups - process else it.connectionsCollapsedGroups + process) }
+                }.padding(vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
+                    Text(if (process == "Unknown") text("Unknown process","未知进程") else process,
+                        Modifier.weight(1f), style=MaterialTheme.typography.titleSmall, maxLines=1, overflow=TextOverflow.Ellipsis)
+                    Text(entries.size.toString(), style=MaterialTheme.typography.labelMedium)
+                    Icon(if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess, null)
+                }
+            }
             if(process !in prefs.connectionsCollapsedGroups)items(entries,key={it.id}){c->ConnectionRow(c){selected=c}}
         }else items(rows,key={it.id}){c->ConnectionRow(c){selected=c}}
     }
     selected?.let{c->AlertDialog(onDismissRequest={selected=null},title={Text(c.host.ifBlank{c.destination})},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){listOf("ID" to c.id,"Protocol" to "${c.network} / ${c.type}","Source" to c.source,"Destination" to c.destination,"Process" to c.process,"Rule" to c.rule,"Chain" to c.chains).forEach{(label,value)->Text("$label: ${value.orEmpty()}")}}},confirmButton={TextButton(onClick={selected=null;model.action{model.repository.closeConnection(c.id);model.connections.value=model.repository.connections()}}){Text(text("Close connection","关闭连接"))}},dismissButton={TextButton(onClick={selected=null}){Text(text("Back","返回"))}})}
     if(confirmAll)ConfirmDialog(text("Close all connections?","关闭所有连接？"),text("Applications may reconnect automatically.","应用可能会自动重新连接。"),{confirmAll=false}){confirmAll=false;model.action{list.forEach{model.repository.closeConnection(it.id)};model.connections.value=model.repository.connections()}}
 }
-@Composable private fun ConnectionRow(c:ConnectionItem,onClick:()->Unit){InfoCard(c.host.ifBlank{c.destination},"${c.network} · ${c.process.orEmpty().ifBlank{text("Unknown process","未知进程")}}\n${text("Upload","上传")} ${bytes(c.upload)} · ${text("Download","下载")} ${bytes(c.download)}",icon=Icons.Default.Lan,onClick=onClick)}
+@Composable
+private fun ConnectionRow(c:ConnectionItem,onClick:()->Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=11.dp),
+        verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(c.host.ifBlank { c.destination }, style=MaterialTheme.typography.titleSmall,
+                maxLines=1, overflow=TextOverflow.Ellipsis)
+            val process = c.process.orEmpty().ifBlank { text("Unknown process","未知进程") }
+            Text("${c.network.uppercase()} · $process", style=MaterialTheme.typography.bodySmall,
+                color=colors.onSurfaceVariant, maxLines=1, overflow=TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment=Alignment.End, verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text("↓ ${bytes(c.download)}", color=colors.primary, style=MaterialTheme.typography.labelMedium)
+            Text("↑ ${bytes(c.upload)}", color=colors.onSurfaceVariant, style=MaterialTheme.typography.labelMedium)
+        }
+        Icon(Icons.Default.ChevronRight, null, Modifier.size(16.dp), tint=colors.onSurfaceVariant)
+    }
+    HorizontalDivider(color=colors.outlineVariant.copy(alpha=.5f))
+}
 
 @Composable fun QualityScreen(model:FeatureViewModel=viewModel()) {
     val quality by model.quality.collectAsStateWithLifecycle()

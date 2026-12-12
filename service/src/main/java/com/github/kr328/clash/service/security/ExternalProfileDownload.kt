@@ -74,7 +74,10 @@ object ExternalProfileDownload {
 
     suspend fun download(context: Context, source: String, destination: File): FetchStatus? {
         val userAgent = SettingsManager.get(context).getSnapshot().desired.globalUserAgent
-            .ifBlank { "GlonetX-Android" }
+            .ifBlank {
+                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"
+                "ClashMetaForAndroid GlonetX/$version"
+            }
         var url = PublicProfileAddress.parse(source)
         repeat(6) { hop ->
             currentCoroutineContext().ensureActive()

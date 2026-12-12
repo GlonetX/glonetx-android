@@ -3,12 +3,12 @@ package tunnel
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dlclark/regexp2"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
-	"github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
 )
@@ -60,15 +60,26 @@ func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 		return []string{}
 	}
 
-	global := tunnel.Proxies()["GLOBAL"].Adapter().(outboundgroup.ProxyGroup)
-	proxies := global.Providers()[0].Proxies()
+	root := tunnel.Proxies()["GLOBAL"]
+	if root == nil {
+		return []string{}
+	}
+	global, ok := root.Adapter().(outboundgroup.ProxyGroup)
+	if !ok {
+		return []string{}
+	}
+	proxies := global.Proxies()
 	result := make([]string, 0, len(proxies)+1)
 
 	if mode == tunnel.Global {
 		result = append(result, "GLOBAL")
 	}
 
+	hasNode := false
 	for _, p := range proxies {
+		if !isBuiltin(p.Name()) {
+			hasNode = true
+		}
 		if g, ok := p.Adapter().(outboundgroup.ProxyGroup); ok {
 			if !excludeNotSelectable || p.Type() == C.Selector {
 				if g.Hidden() {
@@ -79,7 +90,19 @@ func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 		}
 	}
 
+	// URI subscriptions have a single GLOBAL selector even in rule mode.
+	if len(result) == 0 && hasNode && !global.Hidden() {
+		return []string{"GLOBAL"}
+	}
 	return result
+}
+
+func isBuiltin(name string) bool {
+	switch name {
+	case "DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE", "COMPATIBLE":
+		return true
+	}
+	return false
 }
 
 func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.Regexp) *ProxyGroup {
@@ -99,7 +122,6 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 	}
 
 	proxies := convertProxies(g.Proxies(), uiSubtitlePattern)
-	// 	proxies := collectProviders(g.Providers(), uiSubtitlePattern)
 
 	switch sortMode {
 	case Title:
@@ -190,22 +212,8 @@ func convertProxies(proxies []C.Proxy, uiSubtitlePattern *regexp2.Regexp) []*Pro
 				}
 			}
 		}
-		testURL := "https://www.gstatic.com/generate_204"
-		for k := range p.ExtraDelayHistories() {
-			if len(k) > 0 {
-				testURL = k
-				break
-			}
-		}
 		_, isGroup := p.Adapter().(outboundgroup.ProxyGroup)
-
-		delay := int(p.LastDelayForTestUrl(testURL))
-		if delay >= 0xffff {
-			// distinguish "tested but timed out" from "never tested"
-			if state, ok := p.ExtraDelayHistories()[testURL]; ok && len(state.History) > 0 {
-				delay = -1
-			}
-		}
+		delay := latestDelay(p.ExtraDelayHistories())
 
 		result = append(result, &Proxy{
 			Name:     name,
@@ -219,52 +227,23 @@ func convertProxies(proxies []C.Proxy, uiSubtitlePattern *regexp2.Regexp) []*Pro
 	return result
 }
 
-func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *regexp2.Regexp) []*Proxy {
-	result := make([]*Proxy, 0, 128)
-
-	for _, p := range providers {
-		for _, px := range p.Proxies() {
-			name := px.Name()
-			title := name
-			subtitle := px.Type().String()
-
-			if uiSubtitlePattern != nil {
-				if _, ok := px.Adapter().(outboundgroup.ProxyGroup); !ok {
-					runes := []rune(name)
-					match, err := uiSubtitlePattern.FindRunesMatch(runes)
-					if err == nil && match != nil {
-						title = string(runes[:match.Index]) + string(runes[match.Index+match.Length:])
-						subtitle = string(runes[match.Index : match.Index+match.Length])
-					}
-				}
-			}
-
-			testURL := "https://www.gstatic.com/generate_204"
-			for k := range px.ExtraDelayHistories() {
-				if len(k) > 0 {
-					testURL = k
-					break
-				}
-			}
-			_, isGroup := px.Adapter().(outboundgroup.ProxyGroup)
-
-			delay := int(px.LastDelayForTestUrl(testURL))
-			if delay >= 0xffff {
-				if state, ok := px.ExtraDelayHistories()[testURL]; ok && len(state.History) > 0 {
-					delay = -1
-				}
-			}
-
-			result = append(result, &Proxy{
-				Name:     name,
-				Title:    strings.TrimSpace(title),
-				Subtitle: strings.TrimSpace(subtitle),
-				Type:     px.Type().String(),
-				Delay:    delay,
-				IsGroup:  isGroup,
-			})
+// Use the newest completed probe, regardless of the URL chosen by the provider.
+func latestDelay(states map[string]C.ProxyState) int {
+	var latest time.Time
+	delay := 0xffff
+	for _, state := range states {
+		if len(state.History) == 0 {
+			continue
+		}
+		last := state.History[len(state.History)-1]
+		if delay != 0xffff && !last.Time.After(latest) {
+			continue
+		}
+		latest = last.Time
+		delay = int(last.Delay)
+		if !state.Alive || delay == 0 || delay >= 0xffff {
+			delay = -1
 		}
 	}
-
-	return result
+	return delay
 }

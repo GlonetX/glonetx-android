@@ -33,6 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -544,7 +548,12 @@ class MainActivity : ComponentActivity() {
         LocalDensity provides Density(density.density, density.fontScale * prefs.textScale / 100f),
     ) { GlonetXTheme(mode = prefs.darkMode, dynamic = prefs.dynamicColor) {
         val destinations = listOf(Triple("home", Icons.Default.Home, text("Home", "首页")), Triple("proxy", Icons.Default.Public, text("Proxies", "代理")), Triple("settings", Icons.Default.Settings, text("Settings", "设置")))
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+        val dock = root && !wide
+        val glass = dock && !prefs.lightweightMode && Build.VERSION.SDK_INT >= 31
+        val backdrop = rememberLayerBackdrop()
+        var dockHeight by remember { mutableStateOf(64.dp) }
+        val inset = if (dock) dockHeight + 24.dp else 0.dp
+        Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = inset)) }, topBar = {
             TopAppBar(title = {
                 when (route.substringBefore('/')) {
                     "proxy" -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -673,6 +682,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    "providers" -> Text(text("Proxy & rule sources", "代理与规则源"))
+                    "new-profile" -> Text(text("Add subscription", "添加订阅"))
+                    "edit" -> Text(text("Edit subscription", "编辑订阅"))
                     "settings" -> Text(text("Settings", "设置"))
                     "override" -> Text(text("Configuration overrides", "配置覆盖"))
                     "meta-feature" -> Text(text("Kernel features", "内核特性"))
@@ -684,12 +696,10 @@ class MainActivity : ComponentActivity() {
             }, navigationIcon = {
                 if(!root) IconButton(onClick = { activity.onBackPressedDispatcher.onBackPressed() }) { Icon(Icons.Default.ArrowBack, text("Back", "返回")) }
             })
-        }, bottomBar = { if(root && !wide) NavigationBar {
-            destinations.forEach { (target, icon, label) ->
-                NavigationBarItem(selected = route == target, onClick = { selectDestination(target) }, icon = { Icon(icon, null) }, label = { Text(label) })
-            }
-        } }) { padding ->
-            Row(Modifier.padding(padding)) {
+        }) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+            CompositionLocalProvider(LocalDockPadding provides inset) {
+            Row(Modifier.fillMaxSize().then(if (glass) Modifier.layerBackdrop(backdrop) else Modifier).glassCanvas()) {
             if (wide) NavigationRail {
                 destinations.forEach { (target, icon, label) ->
                     NavigationRailItem(selected = route == target, onClick = { selectDestination(target) }, icon = { Icon(icon, null) }, label = { Text(label) })
@@ -736,6 +746,13 @@ class MainActivity : ComponentActivity() {
                     AboutScreen(info.versionName.orEmpty(), info.versionCodeCompat, Bridge.nativeCoreVersion()) { openLink(it) }
                 }
             }
+            }
+            }
+            if (dock) GlassDock(
+                backdrop, glass, destinations, route, ::selectDestination,
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 10.dp)
+                    .onSizeChanged { dockHeight = with(density) { it.height.toDp() } }
+            )
             }
         }
     }
