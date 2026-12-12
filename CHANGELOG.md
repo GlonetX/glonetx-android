@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Android release and prerelease APKs now use a new signing key. Older installations signed with the previous key require a fresh install. Export and verify a backup before uninstalling to avoid losing subscriptions and settings.
+
 - Renamed the remaining project, native logging, and subscription user-agent identifiers to GlonetX.
 
 ### Fixed
