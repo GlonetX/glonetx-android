@@ -2,6 +2,10 @@ package com.github.kr328.clash.presentation.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +22,22 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FreshInstallSmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun homeDoesNotRestorePreviouslySelectedTab() {
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        fun select(en: String, zh: String) {
+            compose.onNode(tab and (hasText(en) or hasText(zh))).performClick()
+            compose.waitForIdle()
+        }
+        repeat(2) {
+            select("Proxies", "代理")
+            select("Home", "首页")
+            compose.onNodeWithText("GlonetX").assertIsDisplayed()
+            select("Settings", "设置")
+            select("Home", "首页")
+            compose.onNodeWithText("GlonetX").assertIsDisplayed()
+        }
+    }
 
     @Test fun newInstallUsesPrivateNetworkDefaults() {
         val context = compose.activity

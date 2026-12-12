@@ -164,7 +164,10 @@ private fun LatencyBadge(delay: Int) {
             }
         } else {
             val columns = prefs.proxyLine.coerceIn(1,4)
-            val showProtocol = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 28) / columns >= 150
+            val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+            val showProtocol = with(androidx.compose.ui.platform.LocalDensity.current) {
+                (windowWidth.toDp() - 28.dp) / columns >= 150.dp
+            }
             LazyVerticalGrid(columns=GridCells.Fixed(columns),contentPadding=PaddingValues(14.dp,4.dp,14.dp,16.dp + LocalDockPadding.current),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 items(nodes,key={it.name}){node->
                     ProxyGridCard(

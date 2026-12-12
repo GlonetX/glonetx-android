@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Return directly to the dashboard when tapping Home from Proxies or Settings.
+
 - Request Clash-compatible subscriptions by default to retrieve groups, data quotas and expiry. Honor custom user agents and show the GLOBAL selector for URI-only subscriptions in rule mode.
 - Display the latest latency test outcome and distinguish failed probes from untested nodes.
 

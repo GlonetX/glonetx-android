@@ -540,7 +540,19 @@ class MainActivity : ComponentActivity() {
         }
     }
     val localizedContext = remember(currentContext, localizedConfiguration) { currentContext.createConfigurationContext(localizedConfiguration) }
-    fun selectDestination(target: String) { if (route == target) return; nav.navigate(target) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } }
+    fun selectDestination(target: String) {
+        if (nav.currentDestination?.route == target) return
+        // Restoring the start destination can also restore the tab just popped above it.
+        if (target == "home") {
+            nav.popBackStack("home", inclusive = false, saveState = true)
+            return
+        }
+        nav.navigate(target) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
     CompositionLocalProvider(
         LocalActivityResultRegistryOwner provides activity,
         LocalConfiguration provides localizedConfiguration,
